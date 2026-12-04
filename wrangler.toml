@@ -10,7 +10,10 @@ workers_dev = true
 ALLOWED_ORIGINS = "https://localhost,capacitor://localhost,http://localhost"
 # Switch to "1" once RESEND_API_KEY and MAIL_FROM are set: a new account then needs the emailed 6-digit code.
 REQUIRE_EMAIL_VERIFY = "0"
+# The phone app is installed from the website (not the Play Store), so Play Integrity can't vouch for it.
+# "off" skips only the Android device check; iPhone checks are unaffected. Kept here so a deploy never drops it.
+ANDROID_CHECK = "off"
 # MAIL_FROM = "HomeSafe <no-reply@homesafebackup.co.in>"
-# ANDROID_PACKAGE = "app.homesafe.vault"
+# ANDROID_PACKAGE = "app.homesafe.mobile"   # only for Play Integrity (Play Store builds); ignored while ANDROID_CHECK = "off"
 # APPLE_TEAM_ID = "ABCDE12345"
 # APPLE_KEY_ID = "ABCDE12345"
