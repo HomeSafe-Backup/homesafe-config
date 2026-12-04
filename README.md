@@ -56,3 +56,11 @@ npm test                 # runs against an in-memory store and a real in-process
 - Play Integrity (when on) only trusts apps installed from Google Play. Sideloaded builds fail the check; test through an internal testing track, or use a private test deployment with `ALLOW_UNATTESTED=1`.
 - The Apple and Google adapters are tested against mocks only; try them once with real credentials.
 - A single caller address cannot be told apart behind shared networks; the per-caller limit is a safety net, not a guarantee. Add a Cloudflare rate-limiting rule on the Worker's route if you see abuse.
+
+## Account sign-in for phones (`REQUIRE_ACCOUNT_AUTH`)
+
+Set `REQUIRE_ACCOUNT_AUTH = "1"` in `wrangler.toml` once the phone app build that signs in is installed.
+`POST /v1/access/claim` then needs `accessToken` (the HomeSafe account's Supabase access token). The Worker asks Supabase to
+validate it, requires that the sign-in passed the Authy step (`aal2`), and uses the **account's** email, ignoring any typed one.
+Missing or invalid token: HTTP 401 `sign_in_required`. Authy not entered: HTTP 403 `second_factor_required`.
+This replaces the emailed-code check, so `REQUIRE_EMAIL_VERIFY` is not needed with it. No new secrets: it uses `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.

@@ -1,5 +1,6 @@
 // Cloudflare Worker entry. Settings come from the Worker's variables and secrets (see README.md).
 import { createHandler } from './core.mjs';
+import { supabaseAccountVerifier } from './account.mjs';
 import { createNonces, androidAttestor, appleAttestor, unattestedAttestor } from './attest.mjs';
 import { importSigningKey } from './license.mjs';
 import { resendMailer } from './mail.mjs';
@@ -21,8 +22,9 @@ export function build(env) {
   const requireEmailVerify = env.REQUIRE_EMAIL_VERIFY === '1';
   const mailer = env.RESEND_API_KEY ? resendMailer({ apiKey: env.RESEND_API_KEY, from: need('MAIL_FROM') }) : null;
   if (requireEmailVerify && !mailer) throw new Error('REQUIRE_EMAIL_VERIFY=1 needs RESEND_API_KEY and MAIL_FROM');
+  const requireAccountAuth = env.REQUIRE_ACCOUNT_AUTH === '1';
   return createHandler({
-    store, attestors, nonces, mailer, requireEmailVerify, adminSecret: need('ADMIN_SECRET'),
+    store, attestors, nonces, mailer, requireEmailVerify, requireAccountAuth, verifyAccount: supabaseAccountVerifier({ url, key: env.SUPABASE_SECRET_KEY }), adminSecret: need('ADMIN_SECRET'),
     signKey: importSigningKey(text(need('LICENSE_PRIVATE_KEY'))),
     origins: (env.ALLOWED_ORIGINS || 'https://localhost,capacitor://localhost,http://localhost').split(',').map(s => s.trim()),
     rateLimit: Number(env.RATE_LIMIT) || 60,

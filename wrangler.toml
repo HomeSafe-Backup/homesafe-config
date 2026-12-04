@@ -13,6 +13,9 @@ REQUIRE_EMAIL_VERIFY = "0"
 # The phone app is installed from the website (not the Play Store), so Play Integrity can't vouch for it.
 # "off" skips only the Android device check; iPhone checks are unaffected. Kept here so a deploy never drops it.
 ANDROID_CHECK = "off"
+# "1" = a phone must send a HomeSafe sign-in that passed the Authy step; its email then comes from that sign-in
+# (this replaces the emailed code). Switch to "1" only after the new phone app build is installed.
+REQUIRE_ACCOUNT_AUTH = "0"
 # MAIL_FROM = "HomeSafe <no-reply@homesafebackup.co.in>"
 # ANDROID_PACKAGE = "app.homesafe.mobile"   # only for Play Integrity (Play Store builds); ignored while ANDROID_CHECK = "off"
 # APPLE_TEAM_ID = "ABCDE12345"

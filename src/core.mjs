@@ -10,7 +10,7 @@ const cleanEmail = v => String(v ?? '').trim().toLowerCase();
  * signKey: Ed25519 CryptoKey (or a promise of one). The Apple bit and the Android trial id are the only per-phone memory;
  * the account (email) holds the trial start and subscription end.
  */
-export function createHandler({ store, attestors, nonces, signKey, adminSecret, origins = [], now = Date.now, rateLimit = 60, emailRateLimit = 5, mailer = null, requireEmailVerify = false }) {
+export function createHandler({ store, attestors, nonces, signKey, adminSecret, origins = [], now = Date.now, rateLimit = 60, emailRateLimit = 5, mailer = null, requireEmailVerify = false, verifyAccount = null, requireAccountAuth = false }) {
   const codeHash = (email, code) => sha256hex(`${adminSecret}|${email}|${code}`);
   const grant = async (email, acc) => mint(await signKey, { email, issuedAt: now(), subscriptionEndsAt: acc.subscriptionEndsAt ?? 0, trialStartedAt: acc.trialStartedAt });
   const readJson = async request => {
@@ -33,11 +33,19 @@ export function createHandler({ store, attestors, nonces, signKey, adminSecret, 
       if (method === 'GET' && pathname === '/v1/nonce') return send(200, { nonce: await nonces.issue() });
 
       if (method === 'POST' && pathname === '/v1/access/claim') {
-        const b = await readJson(request), email = cleanEmail(b.email);
-        if (!EMAIL.test(email) || (b.platform !== 'ios' && b.platform !== 'android')) return send(400, { error: 'Check the email address and try again.' });
+        const b = await readJson(request);
+        if (b.platform !== 'ios' && b.platform !== 'android') return send(400, { error: 'This device type is not supported.' });
+        let email = cleanEmail(b.email);
+        if (requireAccountAuth) {
+          // The email comes from the signed-in account, never from what the phone typed. The account must have passed the Authy step.
+          const who = verifyAccount ? await verifyAccount(b.accessToken) : null;
+          if (!who) return send(401, { error: 'sign_in_required' });
+          if (!who.aal2) return send(403, { error: 'second_factor_required' });
+          email = who.email;
+        } else if (!EMAIL.test(email)) return send(400, { error: 'Check the email address and try again.' });
         const attestor = attestors[b.platform]; if (!attestor) return send(400, { error: 'This device type is not supported.' });
-        // With verification on, an account is only created for an address that has proved it can receive email (or that the website already knows from a payment).
-        if (requireEmailVerify && !(await store.emailKnown(email))) return send(403, { error: 'email_unverified' });
+        // Legacy path: with email verification on, an account is only created for an address that has proved it can receive email.
+        if (!requireAccountAuth && requireEmailVerify && !(await store.emailKnown(email))) return send(403, { error: 'email_unverified' });
         const proof = await attestor.verify(b.attestation ?? {});
         const acc = await store.claimAccount({ email, device: proof.device ?? null, used: proof.used === true, now: now(), trialMs: TRIAL_MS });
         if (acc.created && !acc.used && proof.mark) await proof.mark();
