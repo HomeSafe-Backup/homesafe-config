@@ -1,0 +1,58 @@
+# HomeSafe licensing service (Cloudflare Worker + Supabase)
+
+Signs **access grants** that the Vault verifies offline, remembers which phones have had a trial, and takes subscription updates from your website. The apps never handle payments.
+
+It runs as a **Cloudflare Worker** (free plan is enough to start) and keeps its data in **Supabase** (tables prefixed `hs_`). The endpoints and the data they return are unchanged from the earlier Node version, so the phone app, the Vault and the website need no code change.
+
+## How it fits
+1. **Phone** gets a nonce (`GET /v1/nonce`, Android), proves it is genuine (DeviceCheck on iPhone, Play Integrity on Android), and calls `POST /v1/access/claim {platform,email,attestation}`.
+2. **Service** returns a signed grant `{email, issuedAt, subscriptionEndsAt, trialStartedAt, sig}`. A phone that already had a trial gets a trial start that has already run out, even for a new email.
+3. **Phone** gives the grant to the **Vault**, which checks the signature with the public key bundled in the desktop app and enforces the dates.
+4. **Website** calls `POST /v1/admin/subscription` (Bearer `ADMIN_SECRET`) after a payment: `{"email":"a@b.com","subscriptionEndsAt":1798000000000}` (milliseconds). It never shortens an existing end date unless `"replace": true`.
+
+Other endpoints: `GET /healthz`, `POST /v1/email/request`, `POST /v1/email/verify`.
+
+## Files
+| Path | What it is |
+|---|---|
+| `src/worker.mjs` | Worker entry: reads settings, builds the service |
+| `src/core.mjs` | The API (Request in, Response out) |
+| `src/store-supabase.mjs`, `supabase/schema.sql` | Storage. Every multi-step change is one SQL function, so two requests at once cannot both win a trial |
+| `src/attest.mjs`, `src/license.mjs`, `src/mail.mjs` | Apple/Google checks, grant signing (Ed25519), Resend email |
+| `src/store-memory.mjs` | Test-only store with the same rules |
+| `scripts/genkey.mjs` | Makes the signing key pair (`npm run genkey`) |
+| `wrangler.toml` | Worker name and non-secret settings |
+
+## Settings
+Secrets are set with `npx wrangler secret put NAME` (never committed). The two non-secret ones live in `wrangler.toml`.
+
+| Name | Meaning |
+|---|---|
+| `SUPABASE_URL` | Project URL, e.g. `https://abcd.supabase.co` |
+| `SUPABASE_SECRET_KEY` | Supabase **secret** key (`sb_secret_...`) or legacy `service_role` key. Never the public/anon key |
+| `LICENSE_PRIVATE_KEY` | base64 private key from `npm run genkey` |
+| `ADMIN_SECRET` | long random string shared only with the website's server code |
+| `ALLOWED_ORIGINS` (toml) | comma list; default covers the Capacitor webviews |
+| `REQUIRE_EMAIL_VERIFY` (toml) | `"1"` = a new account needs the emailed 6-digit code (needs `RESEND_API_KEY` and `MAIL_FROM`). Accounts created by the website after a payment need no code |
+| `RESEND_API_KEY`, `MAIL_FROM` | Resend key and a sender on a domain verified in Resend |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (base64 of the .p8), `APPLE_ENV` | Apple DeviceCheck |
+| `ANDROID_PACKAGE`, `GOOGLE_SERVICE_ACCOUNT_JSON` (base64) | Play Integrity |
+| `RATE_LIMIT` | requests per caller per minute (default 60); email codes are also limited to 5 per caller per minute |
+| `ANDROID_CHECK=off` | skips the Android device check only (no Play Integrity, no Google service account needed). Weaker trial protection, see below. iPhone is unaffected |
+| `ALLOW_UNATTESTED=1` | development only: device checks off for both platforms |
+
+## Develop and test
+```
+npm install
+npm test                 # runs against an in-memory store and a real in-process Postgres
+```
+`npm run dev` starts the Worker locally (`wrangler dev`) with settings from a `.dev.vars` file (never commit it).
+
+## Limits to know
+- Free Workers allow 100,000 requests a day and a few milliseconds of CPU per request. Play Integrity checks (signing a Google login) are the heaviest call; if the Worker's logs show "exceeded CPU", move to Workers Paid (about US$5 a month).
+- Supabase free projects pause after about a week with no activity. Use the website's existing project so its traffic keeps it awake.
+- Android memory of a phone is a Block Store id; a factory reset or a new Google account gives a new trial. Apple's flag is stronger.
+- With `ANDROID_CHECK=off`, the phone's trial id is taken on trust, so a modified app can claim a fresh trial by sending a new id; the emailed code (`REQUIRE_EMAIL_VERIFY`) is then the main guard. In return, sideloaded and non-Play builds work and the heaviest CPU call is gone.
+- Play Integrity (when on) only trusts apps installed from Google Play. Sideloaded builds fail the check; test through an internal testing track, or use a private test deployment with `ALLOW_UNATTESTED=1`.
+- The Apple and Google adapters are tested against mocks only; try them once with real credentials.
+- A single caller address cannot be told apart behind shared networks; the per-caller limit is a safety net, not a guarantee. Add a Cloudflare rate-limiting rule on the Worker's route if you see abuse.

@@ -1,0 +1,16 @@
+# Cloudflare Worker for the HomeSafe licensing service.
+# Secrets are NOT stored here. Set them with `npx wrangler secret put NAME` (see README.md).
+name = "homesafe-licensing"
+main = "src/worker.mjs"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[vars]
+# Capacitor webviews (the phone app). Add your site's origin only if a web page must call this service.
+ALLOWED_ORIGINS = "https://localhost,capacitor://localhost,http://localhost"
+# Switch to "1" once RESEND_API_KEY and MAIL_FROM are set: a new account then needs the emailed 6-digit code.
+REQUIRE_EMAIL_VERIFY = "0"
+# MAIL_FROM = "HomeSafe <no-reply@homesafebackup.co.in>"
+# ANDROID_PACKAGE = "app.homesafe.vault"
+# APPLE_TEAM_ID = "ABCDE12345"
+# APPLE_KEY_ID = "ABCDE12345"

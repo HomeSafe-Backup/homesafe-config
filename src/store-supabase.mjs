@@ -1,0 +1,25 @@
+// Storage on Supabase (Postgres) through its REST "rpc" endpoint. Every multi-step change is one SQL function (supabase/schema.sql), so
+// two phones or two Worker instances cannot both win a race. Needs the project URL and the secret (service-role) key; never use the public key.
+import { fail } from './util.mjs';
+
+export function supabaseStore({ url, key, fetchImpl = fetch }) {
+  const base = String(url).replace(/\/+$/, '');
+  const headers = { apikey: key, 'Content-Type': 'application/json', ...(String(key).startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}) };
+  const rpc = async (fn, args) => {
+    let r;
+    try { r = await fetchImpl(`${base}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(args) }); } catch { throw fail(503, 'Storage unavailable. Try again.'); }
+    if (!r.ok) { console.error(`storage ${fn} failed: ${r.status} ${(await r.text()).slice(0, 300)}`); throw fail(503, 'Storage unavailable. Try again.'); }
+    return r.json();
+  };
+  return {
+    rateHit: (key, minute) => rpc('hs_rate_hit', { p_key: key, p_minute: minute }),
+    nonceIssue: (nonce, exp, now) => rpc('hs_nonce_issue', { p_nonce: nonce, p_exp: exp, p_now: now }),
+    nonceConsume: (nonce, now) => rpc('hs_nonce_consume', { p_nonce: nonce, p_now: now }),
+    emailKnown: email => rpc('hs_email_known', { p_email: email }),
+    claimAccount: ({ email, device, used, now, trialMs }) => rpc('hs_claim_account', { p_email: email, p_device: device ?? null, p_used: used === true, p_now: now, p_trial_ms: trialMs }),
+    adminSubscription: ({ email, endsAt, replace, now, trialMs }) => rpc('hs_admin_subscription', { p_email: email, p_ends: endsAt, p_replace: replace === true, p_now: now, p_trial_ms: trialMs }),
+    emailRequest: ({ email, hash, now }) => rpc('hs_email_request', { p_email: email, p_hash: hash, p_now: now }),
+    emailForget: email => rpc('hs_email_forget', { p_email: email }),
+    emailVerify: ({ email, hash, now }) => rpc('hs_email_verify', { p_email: email, p_hash: hash, p_now: now }),
+  };
+}
