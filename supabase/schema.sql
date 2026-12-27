@@ -13,6 +13,8 @@ create table if not exists hs_verified (email text primary key, at bigint not nu
 create table if not exists hs_pending  (email text primary key, hash text not null, sent_at bigint not null, tries int not null default 0);
 create table if not exists hs_nonces   (nonce text primary key, exp bigint not null);
 create table if not exists hs_rate     (k text primary key, n int not null, minute bigint not null);
+-- How many phones the account's paid plan covers (set by the website with the subscription; null = not known, e.g. a trial).
+alter table hs_accounts add column if not exists max_phones int;
 create index if not exists hs_nonces_exp on hs_nonces (exp);
 create index if not exists hs_rate_minute on hs_rate (minute);
 
@@ -73,7 +75,7 @@ begin
     made := (n = 1);
     select * into a from hs_accounts where email = p_email;
   end if;
-  return jsonb_build_object('created', made, 'used', u, 'createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at);
+  return jsonb_build_object('created', made, 'used', u, 'createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at, 'maxPhones', a.max_phones);
 end $$;
 
 -- Called by the website after a payment. Never shortens an end date unless p_replace is true.
@@ -84,7 +86,16 @@ begin
     values (p_email, p_now, p_ends, p_now - p_trial_ms - 1000)
     on conflict (email) do update set subscription_ends_at = case when p_replace then p_ends else greatest(hs_accounts.subscription_ends_at, p_ends) end
     returning * into a;
-  return jsonb_build_object('createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at);
+  return jsonb_build_object('createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at, 'maxPhones', a.max_phones);
+end $$;
+
+-- Called by the website with the subscription: how many phones the plan covers (1 to 1000). Signed into grants as maxPhones.
+create or replace function hs_set_max_phones(p_email text, p_max int) returns jsonb language plpgsql as $$
+declare a hs_accounts;
+begin
+  update hs_accounts set max_phones = p_max where email = p_email returning * into a;
+  if not found then return null; end if;
+  return jsonb_build_object('createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at, 'maxPhones', a.max_phones);
 end $$;
 
 -- Email codes: one per address per minute, 10 minutes to use, 5 tries (same numbers as src/limits.mjs).
@@ -122,10 +133,10 @@ end $$;
 
 -- Only the Worker's secret key may call these.
 revoke all on function hs_rate_hit(text, bigint), hs_nonce_issue(text, bigint, bigint), hs_nonce_consume(text, bigint), hs_email_known(text),
-  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint),
+  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint), hs_set_max_phones(text, int),
   hs_email_request(text, text, bigint), hs_email_forget(text), hs_email_verify(text, text, bigint) from public, anon, authenticated;
 grant execute on function hs_rate_hit(text, bigint), hs_nonce_issue(text, bigint, bigint), hs_nonce_consume(text, bigint), hs_email_known(text),
-  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint),
+  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint), hs_set_max_phones(text, int),
   hs_email_request(text, text, bigint), hs_email_forget(text), hs_email_verify(text, text, bigint) to service_role;
 
 notify pgrst, 'reload schema';

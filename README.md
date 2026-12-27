@@ -8,9 +8,13 @@ It runs as a **Cloudflare Worker** (free plan is enough to start) and keeps its 
 1. **Phone** gets a nonce (`GET /v1/nonce`, Android), proves it is genuine (DeviceCheck on iPhone, Play Integrity on Android), and calls `POST /v1/access/claim {platform,email,attestation}`.
 2. **Service** returns a signed grant `{email, issuedAt, subscriptionEndsAt, trialStartedAt, sig}`. A phone that already had a trial gets a trial start that has already run out, even for a new email.
 3. **Phone** gives the grant to the **Vault**, which checks the signature with the public key bundled in the desktop app and enforces the dates.
-4. **Website** calls `POST /v1/admin/subscription` (Bearer `ADMIN_SECRET`) after a payment: `{"email":"a@b.com","subscriptionEndsAt":1798000000000}` (milliseconds). It never shortens an existing end date unless `"replace": true`.
+4. **Website** calls `POST /v1/admin/subscription` (Bearer `ADMIN_SECRET`) after a payment: `{"email":"a@b.com","subscriptionEndsAt":1798000000000,"maxPhones":2}` (milliseconds; `maxPhones` = phones the plan covers, 1 to 1000, optional). It never shortens an existing end date unless `"replace": true`.
+5. **Phone limit**: while the subscription runs, grants also carry `maxPhones` with a second signature `sig2` over `{v:2, …, maxPhones}`. The `sig` over the version 1 body is unchanged, so Vaults that predate this still accept the grant; newer Vaults trust `maxPhones` only when `sig2` checks and limit new phones to it.
 
 Other endpoints: `GET /healthz`, `POST /v1/email/request`, `POST /v1/email/verify`.
+
+## Updating the database
+`supabase/schema.sql` is safe to run again. After pulling a change to it (for example `max_phones` and `hs_set_max_phones`, Dec 2026), run the whole file once in the Supabase SQL editor **before** deploying the Worker.
 
 ## Files
 | Path | What it is |

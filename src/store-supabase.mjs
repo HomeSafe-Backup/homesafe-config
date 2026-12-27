@@ -18,6 +18,7 @@ export function supabaseStore({ url, key, fetchImpl = fetch }) {
     emailKnown: email => rpc('hs_email_known', { p_email: email }),
     claimAccount: ({ email, device, used, now, trialMs }) => rpc('hs_claim_account', { p_email: email, p_device: device ?? null, p_used: used === true, p_now: now, p_trial_ms: trialMs }),
     adminSubscription: ({ email, endsAt, replace, now, trialMs }) => rpc('hs_admin_subscription', { p_email: email, p_ends: endsAt, p_replace: replace === true, p_now: now, p_trial_ms: trialMs }),
+    setMaxPhones: ({ email, maxPhones }) => rpc('hs_set_max_phones', { p_email: email, p_max: maxPhones }),
     emailRequest: ({ email, hash, now }) => rpc('hs_email_request', { p_email: email, p_hash: hash, p_now: now }),
     emailForget: email => rpc('hs_email_forget', { p_email: email }),
     emailVerify: ({ email, hash, now }) => rpc('hs_email_verify', { p_email: email, p_hash: hash, p_now: now }),

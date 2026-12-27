@@ -50,6 +50,21 @@ for (const kind of Object.keys(kinds)) {
     assert.equal((await h.call('/v1/admin/subscription', { email: 'bad', subscriptionEndsAt: 5 }, auth)).status, 400);
   });
 
+  test(`[${kind}] the plan's phone count is signed into grants (sig2), and older Vaults still accept them`, async () => {
+    const h = await boot(kind), auth = { Authorization: 'Bearer s3cret' }, end = h.clock.t + 30 * DAY;
+    assert.equal((await claim(h, 'f@example.com')).status, 200);
+    let g = (await claim(h, 'f@example.com')).body.grant; assert.equal(g.maxPhones, undefined, 'a trial has no phone count'); assert.equal(g.sig2, undefined);
+    assert.equal((await h.call('/v1/admin/subscription', { email: 'f@example.com', subscriptionEndsAt: end, maxPhones: 0 }, auth)).status, 400);
+    const set = await h.call('/v1/admin/subscription', { email: 'f@example.com', subscriptionEndsAt: end, maxPhones: 5 }, auth);
+    assert.equal(set.status, 200); assert.equal(set.body.maxPhones, 5);
+    g = (await claim(h, 'f@example.com')).body.grant;
+    assert.equal(g.maxPhones, 5); assert.ok(h.valid(g), 'the version 1 signature still checks (older Vaults)'); assert.ok(h.validV2(g));
+    assert.ok(!h.validV2({ ...g, maxPhones: 50 }), 'changing the count breaks sig2');
+    // Once the subscription has ended, grants carry no phone count.
+    await h.call('/v1/admin/subscription', { email: 'f@example.com', subscriptionEndsAt: h.clock.t, replace: true }, auth);
+    assert.equal((await claim(h, 'f@example.com')).body.grant.maxPhones, undefined);
+  });
+
   test(`[${kind}] rejects bad input, limits request bursts, and answers CORS only for allowed origins`, async () => {
     const h = await boot(kind, { rateLimit: 5 });
     assert.equal((await h.call('/v1/access/claim', { platform: 'android', email: 'nope' })).status, 400);

@@ -1,5 +1,5 @@
 // The licensing API as one function: Request -> Response (Web standards, so it runs in a Cloudflare Worker and in Node tests).
-import { mint, TRIAL_MS } from './license.mjs';
+import { mint, TRIAL_MS, validMaxPhones } from './license.mjs';
 import { fail, randomCode, sameSecret, sha256hex } from './util.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
@@ -12,7 +12,7 @@ const cleanEmail = v => String(v ?? '').trim().toLowerCase();
  */
 export function createHandler({ store, attestors, nonces, signKey, adminSecret, origins = [], now = Date.now, rateLimit = 60, emailRateLimit = 5, mailer = null, requireEmailVerify = false, verifyAccount = null, requireAccountAuth = false }) {
   const codeHash = (email, code) => sha256hex(`${adminSecret}|${email}|${code}`);
-  const grant = async (email, acc) => mint(await signKey, { email, issuedAt: now(), subscriptionEndsAt: acc.subscriptionEndsAt ?? 0, trialStartedAt: acc.trialStartedAt });
+  const grant = async (email, acc) => mint(await signKey, { email, issuedAt: now(), subscriptionEndsAt: acc.subscriptionEndsAt ?? 0, trialStartedAt: acc.trialStartedAt, ...(acc.subscriptionEndsAt > now() && validMaxPhones(acc.maxPhones) ? { maxPhones: acc.maxPhones } : {}) });
   const readJson = async request => {
     if (Number(request.headers.get('content-length') ?? 0) > 16384) throw fail(413, 'Too large');
     const text = await request.text();
@@ -76,8 +76,11 @@ export function createHandler({ store, attestors, nonces, signKey, adminSecret, 
         if (!adminSecret || !(await sameSecret(String(request.headers.get('authorization') ?? ''), `Bearer ${adminSecret}`))) return send(401, { error: 'Not allowed' });
         const b = await readJson(request), email = cleanEmail(b.email);
         if (!EMAIL.test(email) || !Number.isFinite(b.subscriptionEndsAt)) return send(400, { error: 'email and subscriptionEndsAt (milliseconds) are required' });
-        const acc = await store.adminSubscription({ email, endsAt: b.subscriptionEndsAt, replace: b.replace === true, now: now(), trialMs: TRIAL_MS });
-        return send(200, { email, subscriptionEndsAt: acc.subscriptionEndsAt });
+        if (b.maxPhones !== undefined && !validMaxPhones(b.maxPhones)) return send(400, { error: 'maxPhones must be a whole number from 1 to 1000' });
+        let acc = await store.adminSubscription({ email, endsAt: b.subscriptionEndsAt, replace: b.replace === true, now: now(), trialMs: TRIAL_MS });
+        // The number of phones the plan covers, signed into the grants the phones fetch (the Vault then limits new phones to it).
+        if (b.maxPhones !== undefined) acc = (await store.setMaxPhones({ email, maxPhones: b.maxPhones })) ?? acc;
+        return send(200, { email, subscriptionEndsAt: acc.subscriptionEndsAt, ...(validMaxPhones(acc.maxPhones) ? { maxPhones: acc.maxPhones } : {}) });
       }
       return send(404, { error: 'Not found' });
     } catch (e) {

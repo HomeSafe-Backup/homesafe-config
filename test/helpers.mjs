@@ -3,7 +3,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { createHandler } from '../src/core.mjs';
 import { createNonces, unattestedAttestor } from '../src/attest.mjs';
-import { importSigningKey, licenseBody } from '../src/license.mjs';
+import { importSigningKey, licenseBody, licenseBodyV2 } from '../src/license.mjs';
 import { createMemoryStore } from '../src/store-memory.mjs';
 import { supabaseStore } from '../src/store-supabase.mjs';
 
@@ -37,6 +37,7 @@ export async function boot(kind, extra = {}) {
     return { status: r.status, body: await r.json(), headers: r.headers };
   };
   const valid = g => verify(null, Buffer.from(JSON.stringify(licenseBody(g))), publicKey, Buffer.from(g.sig, 'base64'));
-  return { call, clock, valid, handle, nonces, ...backend, privateKeyPem: pem };
+  const validV2 = g => Boolean(g.sig2) && verify(null, Buffer.from(JSON.stringify(licenseBodyV2(g))), publicKey, Buffer.from(g.sig2, 'base64'));
+  return { call, clock, valid, validV2, handle, nonces, ...backend, privateKeyPem: pem };
 }
 export const claim = (h, email, trialId, platform = 'android') => h.call('/v1/access/claim', { platform, email, attestation: { trialId } });
