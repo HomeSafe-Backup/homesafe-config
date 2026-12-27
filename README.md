@@ -13,6 +13,9 @@ It runs as a **Cloudflare Worker** (free plan is enough to start) and keeps its 
 
 Other endpoints: `GET /healthz`, `POST /v1/email/request`, `POST /v1/email/verify`.
 
+## Deploying
+Pushing a change to `src/`, `wrangler.toml` or the packages on `main` runs **Deploy licensing Worker** (`.github/workflows/deploy.yml`, GitHub's own runners, free for this public repo): tests, then `wrangler deploy`. It can also be started by hand (Actions → Deploy licensing Worker → Run workflow). It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a Cloudflare API token from the **Edit Cloudflare Workers** template) and `CLOUDFLARE_ACCOUNT_ID`. The Worker's own secrets stay in Cloudflare. Note: the `[vars]` in `wrangler.toml` are applied on every deploy, so change those values here, not in the dashboard.
+
 ## Updating the database
 `supabase/schema.sql` is safe to run again. After pulling a change to it (for example `max_phones` and `hs_set_max_phones`, Dec 2026), run the whole file once in the Supabase SQL editor **before** deploying the Worker.
 
