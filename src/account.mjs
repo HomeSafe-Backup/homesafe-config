@@ -6,10 +6,12 @@ import { fromB64 } from './util.mjs';
 const payload = token => { try { return JSON.parse(new TextDecoder().decode(fromB64(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))); } catch { return null; } };
 
 /** Returns async token => { email, aal2 } or null when the token is not a valid, current sign-in. */
-export function supabaseAccountVerifier({ url, key, fetchFn = fetch }) {
+export function supabaseAccountVerifier({ url, key, fetchFn = fetch, now = Date.now }) {
   return async token => {
     if (typeof token !== 'string' || token.length < 20 || token.length > 4096) return null;
     const claims = payload(token); if (!claims) return null;
+    // An expired sign-in is refused here, without asking Supabase (it would refuse it too).
+    if (typeof claims.exp === 'number' && claims.exp * 1000 <= now()) return null;
     let r; try { r = await fetchFn(`${url.replace(/\/+$/, '')}/auth/v1/user`, { headers: { apikey: key, Authorization: `Bearer ${token}` } }); } catch { return null; }
     if (!r.ok) return null;
     const user = await r.json().catch(() => null);

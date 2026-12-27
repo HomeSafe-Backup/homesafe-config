@@ -67,3 +67,11 @@ export function createNonces(store, now = Date.now) {
     consume: n => store.nonceConsume(String(n), now()),
   };
 }
+
+/**
+ * Nonces when no Play Integrity check runs (ANDROID_CHECK=off, or no Android check set up). The phone app still asks for one,
+ * but nothing will check it, so it is not written to the database: no storage call for GET /v1/nonce.
+ */
+export function unstoredNonces() {
+  return { async issue() { return b64u(randomBytes(24)); }, consume: async () => false };
+}

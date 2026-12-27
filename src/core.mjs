@@ -9,8 +9,10 @@ const cleanEmail = v => String(v ?? '').trim().toLowerCase();
  * store: store-supabase.mjs (or store-memory.mjs in tests). attestors: { ios, android }. nonces: createNonces(store).
  * signKey: Ed25519 CryptoKey (or a promise of one). The Apple bit and the Android trial id are the only per-phone memory;
  * the account (email) holds the trial start and subscription end.
+ * limiters: optional Cloudflare rate-limit bindings { general, email }. They count in Cloudflare's memory, so a request costs no
+ * database call for its rate check; without them (tests, local dev) the counts go to the store (one Supabase call each).
  */
-export function createHandler({ store, attestors, nonces, signKey, adminSecret, origins = [], now = Date.now, rateLimit = 60, emailRateLimit = 5, mailer = null, requireEmailVerify = false, verifyAccount = null, requireAccountAuth = false }) {
+export function createHandler({ store, attestors, nonces, signKey, adminSecret, origins = [], now = Date.now, rateLimit = 60, emailRateLimit = 5, mailer = null, requireEmailVerify = false, verifyAccount = null, requireAccountAuth = false, limiters = null }) {
   const codeHash = (email, code) => sha256hex(`${adminSecret}|${email}|${code}`);
   const grant = async (email, acc) => mint(await signKey, { email, issuedAt: now(), subscriptionEndsAt: acc.subscriptionEndsAt ?? 0, trialStartedAt: acc.trialStartedAt, ...(acc.subscriptionEndsAt > now() && validMaxPhones(acc.maxPhones) ? { maxPhones: acc.maxPhones } : {}) });
   const readJson = async request => {
@@ -20,16 +22,23 @@ export function createHandler({ store, attestors, nonces, signKey, adminSecret, 
     try { return JSON.parse(text || '{}') ?? {}; } catch { throw fail(400, 'Invalid JSON'); }
   };
 
+  // true when this caller has gone over its allowance for the minute.
+  const over = async (kind, ip, minute, max) => {
+    const binding = limiters?.[kind];
+    if (binding) { try { return !(await binding.limit({ key: ip })).success; } catch (e) { console.warn('rate limiter unavailable, using the store', e?.message ?? e); } }
+    return (await store.rateHit(`${kind === 'email' ? 'mail:' : ''}${ip}:${minute}`, minute)) > max;
+  };
+
   return async function handle(request) {
     const origin = request.headers.get('origin'), allowed = !!origin && origins.includes(origin);
     const cors = allowed ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
     const send = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors } });
     try {
       const { pathname } = new URL(request.url), method = request.method;
-      if (method === 'OPTIONS') return new Response(null, { status: 204, headers: allowed ? { ...cors, 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' } : {} });
+      if (method === 'OPTIONS') return new Response(null, { status: 204, headers: allowed ? { ...cors, 'Access-Control-Allow-Methods': 'GET,POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '7200' } : {} });
       if (method === 'GET' && pathname === '/healthz') return send(200, { ok: true });
       const ip = request.headers.get('cf-connecting-ip') ?? 'unknown', minute = Math.floor(now() / 60000);
-      if (await store.rateHit(`${ip}:${minute}`, minute) > rateLimit) return send(429, { error: 'Too many requests. Try again in a minute.' });
+      if (await over('general', ip, minute, rateLimit)) return send(429, { error: 'Too many requests. Try again in a minute.' });
       if (method === 'GET' && pathname === '/v1/nonce') return send(200, { nonce: await nonces.issue() });
 
       if (method === 'POST' && pathname === '/v1/access/claim') {
@@ -56,7 +65,7 @@ export function createHandler({ store, attestors, nonces, signKey, adminSecret, 
         const b = await readJson(request), email = cleanEmail(b.email);
         if (!EMAIL.test(email)) return send(400, { error: 'Check the email address and try again.' });
         if (!mailer) return send(501, { error: 'Email verification is not set up.' });
-        if (await store.rateHit(`mail:${ip}:${minute}`, minute) > emailRateLimit) throw fail(429, 'Too many codes asked for. Try again in a minute.');
+        if (await over('email', ip, minute, emailRateLimit)) throw fail(429, 'Too many codes asked for. Try again in a minute.');
         const code = randomCode(), res = await store.emailRequest({ email, hash: await codeHash(email, code), now: now() });
         if (res === 'verified') return send(200, { verified: true });
         if (res === 'wait') throw fail(429, 'Wait a minute before asking for another code.');
@@ -77,9 +86,8 @@ export function createHandler({ store, attestors, nonces, signKey, adminSecret, 
         const b = await readJson(request), email = cleanEmail(b.email);
         if (!EMAIL.test(email) || !Number.isFinite(b.subscriptionEndsAt)) return send(400, { error: 'email and subscriptionEndsAt (milliseconds) are required' });
         if (b.maxPhones !== undefined && !validMaxPhones(b.maxPhones)) return send(400, { error: 'maxPhones must be a whole number from 1 to 1000' });
-        let acc = await store.adminSubscription({ email, endsAt: b.subscriptionEndsAt, replace: b.replace === true, now: now(), trialMs: TRIAL_MS });
-        // The number of phones the plan covers, signed into the grants the phones fetch (the Vault then limits new phones to it).
-        if (b.maxPhones !== undefined) acc = (await store.setMaxPhones({ email, maxPhones: b.maxPhones })) ?? acc;
+        // End date plus the number of phones the plan covers (signed into the grants the phones fetch; the Vault then limits new phones to it).
+        const acc = await store.adminUpdate({ email, endsAt: b.subscriptionEndsAt, replace: b.replace === true, now: now(), trialMs: TRIAL_MS, maxPhones: b.maxPhones });
         return send(200, { email, subscriptionEndsAt: acc.subscriptionEndsAt, ...(validMaxPhones(acc.maxPhones) ? { maxPhones: acc.maxPhones } : {}) });
       }
       return send(404, { error: 'Not found' });

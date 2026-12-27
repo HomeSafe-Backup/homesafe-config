@@ -21,6 +21,7 @@ export function createMemoryStore() {
       a.subscriptionEndsAt = replace ? endsAt : Math.max(a.subscriptionEndsAt, endsAt); accounts.set(email, a);
       return { ...a };
     },
+    async adminUpdate({ maxPhones, ...rest }) { const a = await this.adminSubscription(rest); return maxPhones === undefined ? a : (await this.setMaxPhones({ email: rest.email, maxPhones })) ?? a; },
     async setMaxPhones({ email, maxPhones }) { const a = accounts.get(email); if (!a) return null; a.maxPhones = maxPhones; return { ...a }; },
     async emailRequest({ email, hash, now }) {
       if (accounts.has(email) || verified.has(email)) return 'verified';

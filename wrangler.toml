@@ -5,6 +5,19 @@ main = "src/worker.mjs"
 compatibility_date = "2025-09-01"
 workers_dev = true
 
+# Request limits per caller (IP address) per minute, counted by Cloudflare in memory: no database call per request.
+# Counts are kept per Cloudflare location and are approximate, which is fine for stopping floods. Without these blocks the
+# Worker falls back to counting in Supabase (RATE_LIMIT then sets the general limit). namespace_id: any number unique in the account.
+[[ratelimits]]
+name = "RATE_GENERAL"
+namespace_id = "7101"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "RATE_EMAIL"
+namespace_id = "7102"
+simple = { limit = 5, period = 60 }
+
 [vars]
 # Capacitor webviews (the phone app). Add your site's origin only if a web page must call this service.
 ALLOWED_ORIGINS = "https://localhost,capacitor://localhost,http://localhost"

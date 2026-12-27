@@ -19,7 +19,8 @@ export async function pgBackend() {
   const fetchImpl = async (url, init) => {
     const fn = new URL(url).pathname.split('/').pop(), args = JSON.parse(init.body), keys = Object.keys(args);
     calls.push({ fn, headers: init.headers });
-    const r = await db.query(`select ${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map(k => args[k]));
+    let r; try { r = await db.query(`select ${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map(k => args[k])); }
+    catch (e) { if (/does not exist/.test(e.message)) return new Response(JSON.stringify({ code: 'PGRST202', message: e.message }), { status: 404 }); throw e; }
     return new Response(JSON.stringify(r.rows[0].r), { status: 200 });
   };
   return { db, calls, store: supabaseStore({ url: 'https://x.supabase.co', key: 'sb_secret_test', fetchImpl }) };

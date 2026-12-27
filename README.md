@@ -44,7 +44,7 @@ Secrets are set with `npx wrangler secret put NAME` (never committed). The two n
 | `RESEND_API_KEY`, `MAIL_FROM` | Resend key and a sender on a domain verified in Resend |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (base64 of the .p8), `APPLE_ENV` | Apple DeviceCheck |
 | `ANDROID_PACKAGE`, `GOOGLE_SERVICE_ACCOUNT_JSON` (base64) | Play Integrity |
-| `RATE_LIMIT` | requests per caller per minute (default 60); email codes are also limited to 5 per caller per minute |
+| `RATE_LIMIT` | requests per caller per minute (default 60) **only when the `[[ratelimits]]` bindings are missing**. Normally the limits are the `RATE_GENERAL` (60/min) and `RATE_EMAIL` (5 email codes/min) bindings in `wrangler.toml`, counted by Cloudflare in memory |
 | `ANDROID_CHECK=off` | skips the Android device check only (no Play Integrity, no Google service account needed). Weaker trial protection, see below. iPhone is unaffected |
 | `ALLOW_UNATTESTED=1` | development only: device checks off for both platforms |
 
@@ -54,6 +54,16 @@ npm install
 npm test                 # runs against an in-memory store and a real in-process Postgres
 ```
 `npm run dev` starts the Worker locally (`wrangler dev`) with settings from a `.dev.vars` file (never commit it).
+
+## Calls per request (Dec 2026)
+| Endpoint | Database (Supabase) calls | Other calls |
+|---|---|---|
+| `GET /v1/nonce` | none while `ANDROID_CHECK = "off"` (the nonce is not stored, since nothing checks it); 1 with Play Integrity | none |
+| `POST /v1/access/claim` | 1 (`hs_claim_account`); +1 only with `REQUIRE_EMAIL_VERIFY = "1"` | Supabase Auth once with `REQUIRE_ACCOUNT_AUTH = "1"` (an expired sign-in is refused without it); Apple 1–2 on iPhone; Google 1 with Play Integrity |
+| `POST /v1/email/request`, `/verify` | 1 (+1 if sending fails) | Resend 1 |
+| `POST /v1/admin/subscription` | 1, or 2 when `maxPhones` is sent | none |
+Rate checks use Cloudflare's rate-limit bindings, so they cost no database call. If the bindings are removed, each request adds one `hs_rate_hit` call.
+The phone caches the CORS preflight answer for 2 hours.
 
 ## Limits to know
 - Free Workers allow 100,000 requests a day and a few milliseconds of CPU per request. Play Integrity checks (signing a Google login) are the heaviest call; if the Worker's logs show "exceeded CPU", move to Workers Paid (about US$5 a month).

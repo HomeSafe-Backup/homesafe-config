@@ -98,6 +98,20 @@ begin
   return jsonb_build_object('createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at, 'maxPhones', a.max_phones);
 end $$;
 
+-- The website's payment update in one call (Dec 2026): end date (never shortened unless p_replace) and, when given, the phone count.
+-- Replaces calling hs_admin_subscription and then hs_set_max_phones; those two stay for Workers deployed before this.
+create or replace function hs_admin_update(p_email text, p_ends bigint, p_replace boolean, p_now bigint, p_trial_ms bigint, p_max int default null) returns jsonb language plpgsql as $$
+declare a hs_accounts;
+begin
+  insert into hs_accounts (email, created_at, subscription_ends_at, trial_started_at, max_phones)
+    values (p_email, p_now, p_ends, p_now - p_trial_ms - 1000, p_max)
+    on conflict (email) do update set
+      subscription_ends_at = case when p_replace then p_ends else greatest(hs_accounts.subscription_ends_at, p_ends) end,
+      max_phones = coalesce(p_max, hs_accounts.max_phones)
+    returning * into a;
+  return jsonb_build_object('createdAt', a.created_at, 'subscriptionEndsAt', a.subscription_ends_at, 'trialStartedAt', a.trial_started_at, 'maxPhones', a.max_phones);
+end $$;
+
 -- Email codes: one per address per minute, 10 minutes to use, 5 tries (same numbers as src/limits.mjs).
 create or replace function hs_email_request(p_email text, p_hash text, p_now bigint) returns text language plpgsql as $$
 declare pr hs_pending;
@@ -133,10 +147,10 @@ end $$;
 
 -- Only the Worker's secret key may call these.
 revoke all on function hs_rate_hit(text, bigint), hs_nonce_issue(text, bigint, bigint), hs_nonce_consume(text, bigint), hs_email_known(text),
-  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint), hs_set_max_phones(text, int),
+  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint), hs_set_max_phones(text, int), hs_admin_update(text, bigint, boolean, bigint, bigint, int),
   hs_email_request(text, text, bigint), hs_email_forget(text), hs_email_verify(text, text, bigint) from public, anon, authenticated;
 grant execute on function hs_rate_hit(text, bigint), hs_nonce_issue(text, bigint, bigint), hs_nonce_consume(text, bigint), hs_email_known(text),
-  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint), hs_set_max_phones(text, int),
+  hs_claim_account(text, text, boolean, bigint, bigint), hs_admin_subscription(text, bigint, boolean, bigint, bigint), hs_set_max_phones(text, int), hs_admin_update(text, bigint, boolean, bigint, bigint, int),
   hs_email_request(text, text, bigint), hs_email_forget(text), hs_email_verify(text, text, bigint) to service_role;
 
 notify pgrst, 'reload schema';
