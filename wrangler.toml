@@ -18,6 +18,10 @@ name = "RATE_EMAIL"
 namespace_id = "7102"
 simple = { limit = 5, period = 60 }
 
+# Daily at 02:23 UTC (07:53 IST): a tiny database read so Supabase's free project never pauses for inactivity (see keepAlive in src/worker.mjs).
+[triggers]
+crons = ["23 2 * * *"]
+
 [vars]
 # Capacitor webviews (the phone app). Add your site's origin only if a web page must call this service.
 ALLOWED_ORIGINS = "https://localhost,capacitor://localhost,http://localhost"

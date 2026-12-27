@@ -68,3 +68,11 @@ test('before schema.sql is re-run, the payment update falls back to the two olde
   const r = await h.call('/v1/admin/subscription', { email: 'q@example.com', subscriptionEndsAt: 1_900_000_000_000, maxPhones: 2 }, auth);
   assert.equal(r.status, 200); assert.equal(r.body.maxPhones, 2);
 });
+
+test('the daily Cron Trigger makes one small read in Supabase (keep-alive)', async () => {
+  const { keepAlive } = await import('../src/worker.mjs');
+  const seen = []; const f = async (url, init) => { seen.push([new URL(url).pathname, JSON.parse(init.body)]); return new Response('false', { status: 200 }); };
+  assert.equal(await keepAlive({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SECRET_KEY: 'sb_secret_x' }, f), true);
+  assert.deepEqual(seen, [['/rest/v1/rpc/hs_email_known', { p_email: 'keep-alive@homesafe.invalid' }]]);
+  assert.equal(await keepAlive({}, f), false);
+});

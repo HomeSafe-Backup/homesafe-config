@@ -67,7 +67,7 @@ The phone caches the CORS preflight answer for 2 hours.
 
 ## Limits to know
 - Free Workers allow 100,000 requests a day and a few milliseconds of CPU per request. Play Integrity checks (signing a Google login) are the heaviest call; if the Worker's logs show "exceeded CPU", move to Workers Paid (about US$5 a month).
-- Supabase free projects pause after about a week with no activity. Use the website's existing project so its traffic keeps it awake.
+- Supabase free projects pause after about a week with no activity. A daily Cron Trigger (`[triggers]` in `wrangler.toml`) makes one tiny read at 02:23 UTC so this never happens; it replaced the website repo's keep-alive workflow (no GitHub Actions minutes needed). See its runs under the Worker's Logs in Cloudflare.
 - Android memory of a phone is a Block Store id; a factory reset or a new Google account gives a new trial. Apple's flag is stronger.
 - With `ANDROID_CHECK=off`, the phone's trial id is taken on trust, so a modified app can claim a fresh trial by sending a new id; the emailed code (`REQUIRE_EMAIL_VERIFY`) is then the main guard. In return, sideloaded and non-Play builds work and the heaviest CPU call is gone.
 - Play Integrity (when on) only trusts apps installed from Google Play. Sideloaded builds fail the check; test through an internal testing track, or use a private test deployment with `ALLOW_UNATTESTED=1`.

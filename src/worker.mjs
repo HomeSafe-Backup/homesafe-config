@@ -46,4 +46,14 @@ export default {
     }
     return handler(request);
   },
+  // Cron Trigger (wrangler.toml [triggers]): one tiny read so the Supabase free project never counts as inactive and pauses.
+  // Replaces the website repo's "Supabase keep-alive" GitHub workflow, which needs Actions minutes.
+  async scheduled(event, env, ctx) { ctx.waitUntil(keepAlive(env)); },
 };
+
+export async function keepAlive(env, fetchImpl = fetch) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) { console.error('keep-alive: SUPABASE_URL or SUPABASE_SECRET_KEY missing'); return false; }
+  const known = await supabaseStore({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY, fetchImpl }).emailKnown('keep-alive@homesafe.invalid');
+  console.log('keep-alive: Supabase answered', known);
+  return true;
+}
