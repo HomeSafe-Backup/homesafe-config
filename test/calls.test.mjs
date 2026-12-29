@@ -35,7 +35,7 @@ test('an expired sign-in is refused without asking Supabase', async () => {
   const v = supabaseAccountVerifier({ url: 'https://p.supabase.co', key: 'k', fetchFn, now: () => 2_000_000_000_000 });
   assert.equal(await v(jwt({ aal: 'aal2', exp: 1_999_999_999 })), null);
   assert.equal(asked, 0);
-  assert.deepEqual(await v(jwt({ aal: 'aal2', exp: 2_000_000_100 })), { email: 'a@b.co', aal2: true });
+  assert.deepEqual(await v(jwt({ aal: 'aal2', exp: 2_000_000_100 })), { email: 'a@b.co', aal2: true, confirmedAt: null });
   assert.equal(asked, 1);
 });
 

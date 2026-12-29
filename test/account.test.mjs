@@ -9,8 +9,8 @@ const fakeSupabase = (user, status = 200) => { const seen = []; const fn = async
 test('the verifier asks Supabase and reports the email and whether Authy was entered', async () => {
   const f = fakeSupabase({ email: 'Me@Home.com', email_confirmed_at: '2026-01-01' });
   const v = supabaseAccountVerifier({ url: 'https://p.supabase.co/', key: 'sb_secret_x', fetchFn: f });
-  assert.deepEqual(await v(jwt({ aal: 'aal2' })), { email: 'me@home.com', aal2: true });
-  assert.deepEqual(await v(jwt({ aal: 'aal1' })), { email: 'me@home.com', aal2: false });
+  assert.deepEqual(await v(jwt({ aal: 'aal2' })), { email: 'me@home.com', aal2: true, confirmedAt: Date.parse('2026-01-01') });
+  assert.deepEqual(await v(jwt({ aal: 'aal1' })), { email: 'me@home.com', aal2: false, confirmedAt: Date.parse('2026-01-01') });
   assert.equal(f.seen[0].url, 'https://p.supabase.co/auth/v1/user');
   assert.match(f.seen[0].init.headers.Authorization, /^Bearer h\./);
 });

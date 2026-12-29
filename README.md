@@ -65,6 +65,23 @@ npm test                 # runs against an in-memory store and a real in-process
 Rate checks use Cloudflare's rate-limit bindings, so they cost no database call. If the bindings are removed, each request adds one `hs_rate_hit` call.
 The phone caches the CORS preflight answer for 2 hours.
 
+## HomeSafe Vault checks per email (Dec 2026)
+The Free Trial (3 days from the email confirmation, 500 MB, photos only, 1 phone), the number of phones and phone changes
+are kept here **per email**, the same for every Vault (`src/vault.mjs`, tables `hs_trial`, `hs_vault_links`,
+`hs_reservations`, `hs_phones`, `hs_phone_changes` in `supabase/schema.sql`). **Run `supabase/schema.sql` again in the
+Supabase SQL Editor before deploying this** (it only adds tables and functions).
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /v1/vault/link` `{accessToken, vaultId}` | Vault (the person's sign-in, Authy step done) | links the Vault to the email; returns a key for it (only its hash is stored); records the latest email confirmation (the 3 days start there) |
+| `POST /v1/vault/check` `{email, vaultId, nonce}` + `x-vault-key` | Vault, before every backup and new phone | signed status: trial start/end, MB used, set aside and left, paid end (from `hs_accounts`), phone limit, phones, changes |
+| `POST /v1/vault/reserve` `{email, vaultId, bytes, nonce}` | Vault, Free Trial backup start | signed `{reservationId, bytes}`: MB set aside (never more than is left) |
+| `POST /v1/vault/settle` `{email, vaultId, reservationId, savedBytes}` | Vault, after the backup | counts what was really saved (never more than set aside; a larger later figure adds the difference) |
+| `POST /v1/vault/receipt` `{…, mac}` | HomeSafe Mobile | the same, from the Vault's signed receipt (HMAC with the hash of the Vault's key) |
+| `POST /v1/vault/phone` `{email, vaultId, action, deviceHash, replaces?, nonce}` | Vault, pairing / removing | phone limit (trial 1, paid N) and 3 changes per phone per 12 months, per email |
+Set-aside MB that nobody reports are released after 24 hours. Records stay when a website account is closed, so signing up
+again with the same email gives 3 new days (new confirmation) but not new MB. Signed answers are `{body, sig}`: Ed25519
+over the JSON text with the licensing key the Vault already trusts, echoing the Vault's nonce.
+
 ## Limits to know
 - Free Workers allow 100,000 requests a day and a few milliseconds of CPU per request. Play Integrity checks (signing a Google login) are the heaviest call; if the Worker's logs show "exceeded CPU", move to Workers Paid (about US$5 a month).
 - Supabase free projects pause after about a week with no activity. A daily Cron Trigger (`[triggers]` in `wrangler.toml`) makes one tiny read at 02:23 UTC so this never happens; it replaced the website repo's keep-alive workflow (no GitHub Actions minutes needed). See its runs under the Worker's Logs in Cloudflare.

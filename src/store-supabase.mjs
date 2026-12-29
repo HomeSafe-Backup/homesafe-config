@@ -26,6 +26,13 @@ export function supabaseStore({ url, key, fetchImpl = fetch }) {
       const acc = await rpc('hs_admin_subscription', { p_email: email, p_ends: endsAt, p_replace: replace === true, p_now: now, p_trial_ms: trialMs });
       return maxPhones === undefined ? acc : ((await rpc('hs_set_max_phones', { p_email: email, p_max: maxPhones })) ?? acc);
     },
+    // HomeSafe Vault checks (src/vault.mjs, schema.sql hs_vault_*).
+    vaultLink: ({ email, vaultId, keyHash, confirmedAt, now }) => rpc('hs_vault_link', { p_email: email, p_vault: vaultId, p_key_hash: keyHash, p_confirmed: confirmedAt, p_now: now }),
+    vaultKey: ({ email, vaultId }) => rpc('hs_vault_key', { p_email: email, p_vault: vaultId }),
+    vaultStatus: ({ email, vaultId, keyHash, now, holdMs, windowMs }) => rpc('hs_vault_status', { p_email: email, p_vault: vaultId, p_key_hash: keyHash, p_now: now, p_hold_ms: holdMs, p_window_ms: windowMs }),
+    vaultReserve: ({ email, vaultId, keyHash, reservationId, bytes, limit, now, holdMs }) => rpc('hs_vault_reserve', { p_email: email, p_vault: vaultId, p_key_hash: keyHash, p_id: reservationId, p_bytes: bytes, p_limit: limit, p_now: now, p_hold_ms: holdMs }),
+    vaultSettle: ({ email, vaultId, keyHash, reservationId, savedBytes, now }) => rpc('hs_vault_settle', { p_email: email, p_vault: vaultId, p_key_hash: keyHash, p_id: reservationId, p_saved: savedBytes, p_now: now }),
+    vaultPhone: ({ email, vaultId, keyHash, action, deviceHash, replaces, max, maxChanges, now, windowMs }) => rpc('hs_vault_phone', { p_email: email, p_vault: vaultId, p_key_hash: keyHash, p_action: action, p_device: deviceHash, p_replaces: replaces ?? null, p_max: max, p_max_changes: maxChanges, p_now: now, p_window_ms: windowMs }),
     rateHit: (key, minute) => rpc('hs_rate_hit', { p_key: key, p_minute: minute }),
     nonceIssue: (nonce, exp, now) => rpc('hs_nonce_issue', { p_nonce: nonce, p_exp: exp, p_now: now }),
     nonceConsume: (nonce, now) => rpc('hs_nonce_consume', { p_nonce: nonce, p_now: now }),

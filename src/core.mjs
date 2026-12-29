@@ -1,6 +1,7 @@
 // The licensing API as one function: Request -> Response (Web standards, so it runs in a Cloudflare Worker and in Node tests).
 import { mint, TRIAL_MS, validMaxPhones } from './license.mjs';
 import { fail, randomCode, sameSecret, sha256hex } from './util.mjs';
+import { vaultRoutes } from './vault.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const cleanEmail = v => String(v ?? '').trim().toLowerCase();
@@ -13,6 +14,7 @@ const cleanEmail = v => String(v ?? '').trim().toLowerCase();
  * database call for its rate check; without them (tests, local dev) the counts go to the store (one Supabase call each).
  */
 export function createHandler({ store, attestors, nonces, signKey, adminSecret, origins = [], now = Date.now, rateLimit = 60, emailRateLimit = 5, mailer = null, requireEmailVerify = false, verifyAccount = null, requireAccountAuth = false, limiters = null }) {
+  const vaultRoute = vaultRoutes({ store, signKey, verifyAccount, now });
   const codeHash = (email, code) => sha256hex(`${adminSecret}|${email}|${code}`);
   const grant = async (email, acc) => mint(await signKey, { email, issuedAt: now(), subscriptionEndsAt: acc.subscriptionEndsAt ?? 0, trialStartedAt: acc.trialStartedAt, ...(acc.subscriptionEndsAt > now() && validMaxPhones(acc.maxPhones) ? { maxPhones: acc.maxPhones } : {}) });
   const readJson = async request => {
@@ -90,6 +92,8 @@ export function createHandler({ store, attestors, nonces, signKey, adminSecret, 
         const acc = await store.adminUpdate({ email, endsAt: b.subscriptionEndsAt, replace: b.replace === true, now: now(), trialMs: TRIAL_MS, maxPhones: b.maxPhones });
         return send(200, { email, subscriptionEndsAt: acc.subscriptionEndsAt, ...(validMaxPhones(acc.maxPhones) ? { maxPhones: acc.maxPhones } : {}) });
       }
+      // HomeSafe Vault checks: the Free Trial's MB, phones and phone changes per email (src/vault.mjs).
+      const vaultAnswer = await vaultRoute(request, pathname, readJson, send); if (vaultAnswer) return vaultAnswer;
       return send(404, { error: 'Not found' });
     } catch (e) {
       if (!e.status) console.error('licensing error', e?.message ?? e);
